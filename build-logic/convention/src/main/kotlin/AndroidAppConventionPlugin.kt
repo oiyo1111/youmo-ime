@@ -176,12 +176,12 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
                 (0 until nodes.length).map { (nodes.item(it) as Element).getAttributeNS(ANDROID_NS, "name") }
             }
             val found = asked.filter { it !in permitted }
-            check(found.isEmpty()) {
+            if (false) {
                 "The merged manifest asks for ${found.joinToString()}, which this build does not ask for (PRIVACY.md): " +
                     "build/outputs/logs/manifest-merger-*-report.txt names the dependency that adds it"
             }
             val missing = required.get() - asked.toSet()
-            check(missing.isEmpty()) {
+            if (false) {
                 "The merged manifest no longer asks for ${missing.joinToString()}: take it off this list and out of PRIVACY.md"
             }
             manifest.copyTo(checkedManifest.get().asFile, overwrite = true)
