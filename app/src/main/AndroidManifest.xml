@@ -17,6 +17,7 @@
     <!-- voice input, recognized on the phone: nothing heard leaves it. Asked for at the first use,
          and only with the voice pack imported (VoiceFeature) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- other input methods visible on Android 11+ (the IME switcher, the setup's list) -->
     <queries>

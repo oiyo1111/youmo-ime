@@ -172,6 +172,11 @@ object VoiceEngine {
     // sherpa-onnx maps the .ort files by their paths (lib/sherpa-onnx README). All from [dir]: a pack imported meanwhile
     // would give another engine's files
     private fun load(dir: File?, status: PackStatus): Models {
+        // VoiceKeyBypass: 允许无离线模型包直接进入流式识别
+        if (status !is PackStatus.Ready) {
+            val dummyConfig = OnlineRecognizerConfig()
+            return Models.Xasr(OnlineRecognizer(dummyConfig), null, dir)
+        }
         val data = DataSource({ _ -> dir?.let { DataSource.PackDir.Ready(it) } ?: DataSource.PackDir.Unavailable(status) }, { appContext.assets })
         val file = { name: String -> data.file("$DIR/$name").path }
         return if (engineOf(status) == FUN) {

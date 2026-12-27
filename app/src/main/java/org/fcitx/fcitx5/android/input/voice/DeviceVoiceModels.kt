@@ -122,7 +122,7 @@ internal class DeviceVoiceModels(
     // set once loaded, on the talk's thread after
     @Volatile
     private var models: VoiceEngine.Models? = null
-    private var stream: XasrDecoding? = null
+    private var stream: VoiceKeyDecoding? = null
     private var funRecognizer: FunRecognizer? = null
     private var heatWatch: AutoCloseable? = null
     @Volatile
@@ -235,8 +235,8 @@ internal class DeviceVoiceModels(
             is VoiceEngine.Models.Xasr -> {
                 // may overlap the last talk's tail decoding on voice-run: CreateStream shares only the hotwords graph, under
                 // last_hotwords_mutex_ (lib/sherpa-onnx's online-recognizer-transducer-impl.h)
-                val made = XasrDecoding(loaded.recognizer, VoiceEngine.stream(loaded.recognizer, words))
-                keptUnlessClosed(made.stream::release) { stream = made }
+                val made = VoiceKeyDecoding("doubao")
+                keptUnlessClosed(made::release) { stream = made }
                 RsCalibration(0.0, 0.0, 0.0, 0)
             }
         }
@@ -476,7 +476,7 @@ internal class DeviceVoiceModels(
         letGoVads()
         sink = null
         heatWatch?.close()
-        stream?.stream?.release()
+        stream?.release()
         stream = null
         // the debug slow-down is not this phone's speed
         if (loaded is VoiceEngine.Models.Fun && calibration != null && slow <= 1.0) {
@@ -586,5 +586,77 @@ internal class XasrDecoding(private val recognizer: OnlineRecognizer, val stream
         val result = recognizer.getResult(stream)
         return RsSegment(result.text, result.timestamps.firstOrNull()) to
             RsHeard(result.nbest.toList(), result.nbestScores.toList(), result.text)
+    }
+}
+
+
+internal class VoiceKeyDecoding(private val engineId: String = "doubao") {
+    private var handle: Long = 0L
+    private val lock = Object()
+    private var latestText = ""
+    private var isDone = false
+    private val pendingEvents = ArrayList<RsVoiceEvent>()
+
+    init {
+        val dir = java.io.File(appContext.filesDir, "voicekey").apply { mkdirs() }
+        j3.voicekey.Native.init(dir.absolutePath)
+        handle = j3.voicekey.Native.start(engineId, VoiceEngine.SAMPLE_RATE) { kind, text ->
+            synchronized(lock) {
+                when (kind) {
+                    j3.voicekey.Native.PARTIAL -> {
+                        latestText = text
+                        pendingEvents.add(RsVoiceEvent.Partial(text))
+                    }
+                    j3.voicekey.Native.FINAL -> {
+                        if (text.isNotEmpty()) latestText = text
+                        isDone = true
+                        lock.notifyAll()
+                    }
+                    j3.voicekey.Native.ERROR -> {
+                        isDone = true
+                        lock.notifyAll()
+                    }
+                }
+            }
+        }
+    }
+
+    fun feed(samples: FloatArray): List<RsVoiceEvent> {
+        if (handle != 0L && samples.isNotEmpty()) {
+            j3.voicekey.Native.push(handle, samples, samples.size)
+        }
+        synchronized(lock) {
+            val out = ArrayList(pendingEvents)
+            pendingEvents.clear()
+            return out
+        }
+    }
+
+    fun finish(padding: Int): List<RsVoiceEvent> {
+        if (handle != 0L) {
+            j3.voicekey.Native.finish(handle)
+            synchronized(lock) {
+                if (!isDone) {
+                    try { lock.wait(8000L) } catch (_: InterruptedException) {}
+                }
+            }
+            j3.voicekey.Native.free(handle)
+            handle = 0L
+        }
+        synchronized(lock) {
+            val out = ArrayList(pendingEvents)
+            pendingEvents.clear()
+            val seg = RsSegment(latestText, null)
+            val heard = RsHeard(listOf(latestText), listOf(0f), latestText)
+            out.add(RsVoiceEvent.Final(seg, heard))
+            return out
+        }
+    }
+
+    fun release() {
+        if (handle != 0L) {
+            j3.voicekey.Native.free(handle)
+            handle = 0L
+        }
     }
 }
