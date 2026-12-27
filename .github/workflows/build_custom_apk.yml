@@ -20,13 +20,13 @@ jobs:
 
       - name: Setup Android NDK & CMake
         run: |
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.1.10909125" "cmake;3.31.6"
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.1.10909125" "ndk;27.3.13750724" "cmake;3.31.6"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> $GITHUB_ENV
 
       - name: Install Rust & cargo-ndk
         run: |
-          rustup show
           rustup target add aarch64-linux-android
+          find . -name "rust-toolchain*" -execdir rustup target add aarch64-linux-android \;
           cargo install cargo-ndk
 
       - name: Build libvoicekey.so
