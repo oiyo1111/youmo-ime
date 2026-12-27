@@ -122,7 +122,7 @@ internal class DeviceVoiceModels(
     // set once loaded, on the talk's thread after
     @Volatile
     private var models: VoiceEngine.Models? = null
-    private var stream: VoiceKeyDecoding? = null
+    private var stream: BaseStreamDecoder? = null
     private var funRecognizer: FunRecognizer? = null
     private var heatWatch: AutoCloseable? = null
     @Volatile
@@ -235,7 +235,7 @@ internal class DeviceVoiceModels(
             is VoiceEngine.Models.Xasr -> {
                 // may overlap the last talk's tail decoding on voice-run: CreateStream shares only the hotwords graph, under
                 // last_hotwords_mutex_ (lib/sherpa-onnx's online-recognizer-transducer-impl.h)
-                val made = VoiceKeyDecoding("doubao")
+                val made: BaseStreamDecoder = if (loaded.dir != null) XasrDecoding(loaded.recognizer, VoiceEngine.stream(loaded.recognizer, words)) else VoiceKeyDecoding("doubao")
                 keptUnlessClosed(made::release) { stream = made }
                 RsCalibration(0.0, 0.0, 0.0, 0)
             }
@@ -553,13 +553,14 @@ private val FunCalibration.State.rs get() = RsCalibration(tickMs0, tickMsPerS, w
 private val RsCalibration.kt get() = FunCalibration.State(tickMs0, tickMsPerS, wholeMsPerS, samples)
 
 /** The base recognizer's stream decoded as far as it is fed: a segment's end reset there, each answered as an event. */
-internal class XasrDecoding(private val recognizer: OnlineRecognizer, val stream: OnlineStream) {
-    fun feed(samples: FloatArray): List<RsVoiceEvent> {
+internal class XasrDecoding(private val recognizer: OnlineRecognizer, val stream: OnlineStream) : BaseStreamDecoder {
+    override fun release() = stream.release()
+    override fun feed(samples: FloatArray): List<RsVoiceEvent> {
         stream.acceptWaveform(samples, VoiceEngine.SAMPLE_RATE)
         return decoded()
     }
 
-    fun finish(padding: Int): List<RsVoiceEvent> {
+    override fun finish(padding: Int): List<RsVoiceEvent> {
         stream.acceptWaveform(FloatArray(padding), VoiceEngine.SAMPLE_RATE)
         stream.inputFinished()
         val events = decoded()
@@ -590,7 +591,7 @@ internal class XasrDecoding(private val recognizer: OnlineRecognizer, val stream
 }
 
 
-internal class VoiceKeyDecoding(private val engineId: String = "doubao") {
+internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseStreamDecoder {
     private var handle: Long = 0L
     private val lock = Object()
     private var latestText = ""
@@ -621,7 +622,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") {
         }
     }
 
-    fun feed(samples: FloatArray): List<RsVoiceEvent> {
+    override fun feed(samples: FloatArray): List<RsVoiceEvent> {
         if (handle != 0L && samples.isNotEmpty()) {
             j3.voicekey.Native.push(handle, samples, samples.size)
         }
@@ -632,7 +633,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") {
         }
     }
 
-    fun finish(padding: Int): List<RsVoiceEvent> {
+    override fun finish(padding: Int): List<RsVoiceEvent> {
         if (handle != 0L) {
             j3.voicekey.Native.finish(handle)
             synchronized(lock) {
@@ -653,10 +654,17 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") {
         }
     }
 
-    fun release() {
+    override fun release() {
         if (handle != 0L) {
             j3.voicekey.Native.free(handle)
             handle = 0L
         }
     }
+}
+
+
+internal interface BaseStreamDecoder {
+    fun feed(samples: FloatArray): List<RsVoiceEvent>
+    fun finish(padding: Int): List<RsVoiceEvent>
+    fun release()
 }
