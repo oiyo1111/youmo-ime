@@ -76,7 +76,7 @@ object VoiceEngine {
 
     /** [polisher] null: the text as recognized, cleaned. */
     sealed class Models(val polisher: VoicePolisher?, val dir: File?) {
-        class Xasr(val recognizer: OnlineRecognizer, polisher: VoicePolisher?, dir: File?) : Models(polisher, dir)
+        class Xasr(val recognizer: OnlineRecognizer?, polisher: VoicePolisher?, dir: File?) : Models(polisher, dir)
 
         /**
          * [version]: the pack's, which its speed is learnt by ([VoiceFunCalibration]); [hints]: [asr]'s calls told to the
@@ -89,7 +89,7 @@ object VoiceEngine {
         // under [lock], no talk holding them
         fun release() {
             when (this) {
-                is Xasr -> recognizer.release()
+                is Xasr -> recognizer?.release()
                 is Fun -> {
                     hints.close()
                     asr.close()
@@ -174,11 +174,11 @@ object VoiceEngine {
     private fun load(dir: File?, status: PackStatus): Models {
         // VoiceKeyBypass: 无离线模型包时返回空 dir 的占位对象，触发 VoiceKey 引擎
         if (j3.voicekey.VoiceKeyPrefs.isEnabled(appContext)) {
-            return Models.Xasr(OnlineRecognizer(OnlineRecognizerConfig()), null, null)
+            return Models.Xasr(null, null, null)
         }
         if (status !is PackStatus.Ready) {
             val dummyConfig = OnlineRecognizerConfig()
-            return Models.Xasr(OnlineRecognizer(dummyConfig), null, null)
+            return Models.Xasr(null, null, null)
         }
         val data = DataSource({ _ -> dir?.let { DataSource.PackDir.Ready(it) } ?: DataSource.PackDir.Unavailable(status) }, { appContext.assets })
         val file = { name: String -> data.file("$DIR/$name").path }

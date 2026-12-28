@@ -235,7 +235,8 @@ internal class DeviceVoiceModels(
             is VoiceEngine.Models.Xasr -> {
                 // may overlap the last talk's tail decoding on voice-run: CreateStream shares only the hotwords graph, under
                 // last_hotwords_mutex_ (lib/sherpa-onnx's online-recognizer-transducer-impl.h)
-                val made: BaseStreamDecoder = if (loaded.dir != null) XasrDecoding(loaded.recognizer, VoiceEngine.stream(loaded.recognizer, words)) else VoiceKeyDecoding(j3.voicekey.VoiceKeyPrefs.getChannel(appContext).id)
+                val rec = loaded.recognizer
+                val made: BaseStreamDecoder = if (loaded.dir != null && rec != null) XasrDecoding(rec, VoiceEngine.stream(rec, words)) else VoiceKeyDecoding(j3.voicekey.VoiceKeyPrefs.getChannel(appContext).id)
                 keptUnlessClosed(made::release) { stream = made }
                 RsCalibration(0.0, 0.0, 0.0, 0)
             }

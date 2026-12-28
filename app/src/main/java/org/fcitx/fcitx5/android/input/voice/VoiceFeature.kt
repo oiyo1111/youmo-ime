@@ -65,6 +65,7 @@ object VoiceFeature {
     }
 
     private fun packReady(context: Context, open: Boolean): Boolean {
+        if (j3.voicekey.VoiceKeyPrefs.isEnabled(context)) return true
         val status = PackStore.status(PackKind.VOICE)
         val tip = when (status) {
             is PackStatus.Ready -> return true
