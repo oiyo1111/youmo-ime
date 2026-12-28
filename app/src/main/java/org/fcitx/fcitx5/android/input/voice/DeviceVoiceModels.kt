@@ -596,30 +596,39 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
     private var handle: Long = 0L
     private val lock = Object()
     private var latestText = ""
+    private var errorText: String? = null
     private var isDone = false
     private val pendingEvents = ArrayList<RsVoiceEvent>()
 
     init {
-        val dir = java.io.File(appContext.filesDir, "voicekey").apply { mkdirs() }
-        j3.voicekey.Native.init(dir.absolutePath)
-        handle = j3.voicekey.Native.start(engineId, VoiceEngine.SAMPLE_RATE) { kind, text ->
-            synchronized(lock) {
-                when (kind) {
-                    j3.voicekey.Native.PARTIAL -> {
-                        latestText = text
-                        pendingEvents.add(RsVoiceEvent.Partial(text))
-                    }
-                    j3.voicekey.Native.FINAL -> {
-                        if (text.isNotEmpty()) latestText = text
-                        isDone = true
-                        lock.notifyAll()
-                    }
-                    j3.voicekey.Native.ERROR -> {
-                        isDone = true
-                        lock.notifyAll()
+        try {
+            j3.voicekey.VoiceKeyPrefs.ensureInit(appContext)
+            handle = j3.voicekey.Native.start(engineId, VoiceEngine.SAMPLE_RATE) { kind, text ->
+                synchronized(lock) {
+                    when (kind) {
+                        j3.voicekey.Native.PARTIAL -> {
+                            latestText = text
+                            pendingEvents.add(RsVoiceEvent.Partial(text))
+                        }
+                        j3.voicekey.Native.FINAL -> {
+                            if (text.isNotEmpty()) latestText = text
+                            isDone = true
+                            lock.notifyAll()
+                        }
+                        j3.voicekey.Native.ERROR -> {
+                            errorText = text
+                            j3.voicekey.VoiceKeyPrefs.lastError = text
+                            isDone = true
+                            lock.notifyAll()
+                        }
                     }
                 }
             }
+            if (handle == 0L) {
+                errorText = "引擎启动失败(handle=0): $engineId"
+            }
+        } catch (t: Throwable) {
+            errorText = "JNI异常: ${t.message}"
         }
     }
 
@@ -639,7 +648,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
             j3.voicekey.Native.finish(handle)
             synchronized(lock) {
                 if (!isDone) {
-                    try { lock.wait(8000L) } catch (_: InterruptedException) {}
+                    try { lock.wait(5000L) } catch (_: InterruptedException) {}
                 }
             }
             j3.voicekey.Native.free(handle)
@@ -648,8 +657,15 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
         synchronized(lock) {
             val out = ArrayList(pendingEvents)
             pendingEvents.clear()
-            val seg = RsSegment(latestText, null)
-            val heard = RsHeard(listOf(latestText), listOf(0f), latestText)
+            val finalStr = if (latestText.isNotEmpty()) {
+                latestText
+            } else if (!errorText.isNullOrEmpty()) {
+                "[VK:$engineId] $errorText"
+            } else {
+                ""
+            }
+            val seg = RsSegment(finalStr, null)
+            val heard = RsHeard(listOf(finalStr), listOf(0f), finalStr)
             out.add(RsVoiceEvent.Final(seg, heard))
             return out
         }
@@ -662,7 +678,6 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
         }
     }
 }
-
 
 internal interface BaseStreamDecoder {
     fun feed(samples: FloatArray): List<RsVoiceEvent>
