@@ -342,6 +342,7 @@ internal class DeviceVoiceModels(
 
     // a detector failing on a window is dropped from there (all kept), logged
     private fun speech(window: FloatArray): Boolean? {
+        if (stream is VoiceKeyDecoding) return null
         if (!detectorTaken) {
             detectorTaken = true
             detector = try {
