@@ -106,6 +106,14 @@ fn avx2() -> bool {
 mod neon {
     use std::arch::aarch64::*;
 
+    #[inline(always)]
+    unsafe fn mac16(acc: int32x4_t, x: int8x16_t, w: int8x16_t) -> int32x4_t {
+        let p_lo = vmull_s8(vget_low_s8(x), vget_low_s8(w));
+        let p_hi = vmull_s8(vget_high_s8(x), vget_high_s8(w));
+        let sum16 = vaddq_s16(p_lo, p_hi);
+        vpadalq_s16(acc, sum16)
+    }
+
     pub unsafe fn dot2x4(x: [*const i8; 2], w: [*const i8; 4], k: usize) -> [[i32; 4]; 2] {
         let mut a = [vdupq_n_s32(0); 8];
         let mut i = 0;
@@ -114,8 +122,8 @@ mod neon {
             let x1 = vld1q_s8(x[1].add(i));
             for b in 0..4 {
                 let wv = vld1q_s8(w[b].add(i));
-                a[b] = vdotq_s32(a[b], x0, wv);
-                a[4 + b] = vdotq_s32(a[4 + b], x1, wv);
+                a[b] = mac16(a[b], x0, wv);
+                a[4 + b] = mac16(a[4 + b], x1, wv);
             }
             i += 16;
         }
