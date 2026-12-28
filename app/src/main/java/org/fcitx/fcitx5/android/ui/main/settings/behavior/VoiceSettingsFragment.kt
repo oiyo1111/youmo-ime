@@ -68,6 +68,9 @@ class VoiceSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
 
     private lateinit var card: CardPreference
     private lateinit var pack: Preference
+    private lateinit var vkSwitch: SwitchPreferenceCompat
+    private lateinit var vkChannelPref: Preference
+    private lateinit var vkOfflinePref: Preference
     private lateinit var howToTalk: Preference
     private lateinit var asks: SwitchPreferenceCompat
     private lateinit var probe: Preference
@@ -106,6 +109,36 @@ class VoiceSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             }
         }
         screen.addPreference(pack)
+        vkSwitch = SwitchPreferenceCompat(ctx).apply {
+            key = "voicekey_enabled"; isIconSpaceReserved = false; isPersistent = false
+            title = "使用 VoiceKey 语音"; summary = "开启后使用在线多渠道或微信离线模型，无需导入官方语音包"
+            isChecked = j3.voicekey.VoiceKeyPrefs.isEnabled(ctx)
+            setOnPreferenceChangeListener { _, v -> j3.voicekey.VoiceKeyPrefs.setEnabled(ctx, v as Boolean); refreshVkUi(); show(); true }
+        }
+        screen.addPreference(vkSwitch)
+        vkChannelPref = Preference(ctx).apply {
+            key = "voicekey_channel"; isIconSpaceReserved = false; isPersistent = false; title = "VoiceKey 语音渠道"
+            setOnPreferenceClickListener {
+                val chs = j3.voicekey.VkChannel.entries
+                val idx = chs.indexOf(j3.voicekey.VoiceKeyPrefs.getChannel(ctx)).coerceAtLeast(0)
+                AlertDialog.Builder(ctx).setTitle("选择 VoiceKey 语音渠道")
+                    .setSingleChoiceItems(chs.map { it.title }.toTypedArray(), idx) { d, w ->
+                        val picked = chs[w]; j3.voicekey.VoiceKeyPrefs.setChannel(ctx, picked); refreshVkUi()
+                        if (picked.offline && !j3.voicekey.VoiceKeyPrefs.isWtOfflineReady(ctx)) j3.voicekey.VoiceKeyPrefs.downloadWtOffline(ctx) { if (view != null) refreshVkUi() }
+                        d.dismiss()
+                    }.setNegativeButton(android.R.string.cancel, null).show(); true
+            }
+        }
+        screen.addPreference(vkChannelPref)
+        vkOfflinePref = Preference(ctx).apply {
+            key = "voicekey_wt_offline"; isIconSpaceReserved = false; isPersistent = false; title = "微信离线语音模型"
+            setOnPreferenceClickListener {
+                if (!j3.voicekey.VoiceKeyPrefs.isWtOfflineReady(ctx)) j3.voicekey.VoiceKeyPrefs.downloadWtOffline(ctx) { if (view != null) refreshVkUi() }
+                true
+            }
+        }
+        screen.addPreference(vkOfflinePref)
+        refreshVkUi()
         build(screen)
         val keyboard = AppPrefs.getInstance().keyboard
         howToTalk = Preference(ctx).apply {
@@ -270,9 +303,24 @@ class VoiceSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     }
 
     // a status of a pack being imported is the one before it: the page changes once PackStore says it is in
+    private fun refreshVkUi() {
+        val ctx = context ?: return
+        val on = j3.voicekey.VoiceKeyPrefs.isEnabled(ctx)
+        val ch = j3.voicekey.VoiceKeyPrefs.getChannel(ctx)
+        vkSwitch.isChecked = on; vkChannelPref.isVisible = on; vkChannelPref.summary = ch.title
+        vkOfflinePref.isVisible = on && ch.offline
+        vkOfflinePref.summary = when {
+            j3.voicekey.VoiceKeyPrefs.isWtOfflineReady(ctx) -> "模型已就绪（断网可用）"
+            j3.voicekey.VoiceKeyPrefs.downloading -> j3.voicekey.VoiceKeyPrefs.progressText ?: "正在下载..."
+            j3.voicekey.VoiceKeyPrefs.lastError != null -> "下载失败：${j3.voicekey.VoiceKeyPrefs.lastError}（点击重试）"
+            else -> "点击下载微信离线语音模型（约 100 MB）"
+        }
+    }
+
     private fun show(status: PackStatus = PackStore.status(PackKind.VOICE)) {
         val availability = VoiceAvailability.of(status, VoiceFeature.lastFunLoads)
-        for (row in settings) row.isEnabled = availability.usable
+        val vkOn = context?.let { j3.voicekey.VoiceKeyPrefs.isEnabled(it) } == true
+        for (row in settings) row.isEnabled = availability.usable || vkOn
         // 标点换成空格 puts no end mark: the row says so, its value kept
         val keyboard = AppPrefs.getInstance().keyboard
         endMark?.let { row ->
@@ -281,7 +329,7 @@ class VoiceSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             row.summaryProvider = if (spaced) null else ListPreference.SimpleSummaryProvider.getInstance()
             if (spaced) row.setSummary(R.string.voice_end_mark_by_spaces)
         }
-        card.said = availability.card(importing = PackImports.running.value != null)
+        card.said = if (vkOn) null else availability.card(importing = PackImports.running.value != null)
         howToTalk.summary = getString(startLine(howToStart()))
     }
 

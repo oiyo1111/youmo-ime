@@ -173,6 +173,9 @@ object VoiceEngine {
     // would give another engine's files
     private fun load(dir: File?, status: PackStatus): Models {
         // VoiceKeyBypass: 无离线模型包时返回空 dir 的占位对象，触发 VoiceKey 引擎
+        if (j3.voicekey.VoiceKeyPrefs.isEnabled(appContext)) {
+            return Models.Xasr(OnlineRecognizer(OnlineRecognizerConfig()), null, null)
+        }
         if (status !is PackStatus.Ready) {
             val dummyConfig = OnlineRecognizerConfig()
             return Models.Xasr(OnlineRecognizer(dummyConfig), null, null)
