@@ -600,11 +600,22 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
     private var errorText: String? = null
     private var isDone = false
     private val pendingEvents = ArrayList<RsVoiceEvent>()
+    private var pushCount = 0
+
+    private fun trace(msg: String) {
+        try {
+            val f = java.io.File("/sdcard/Download/vk_trace.txt")
+            f.appendText("${System.currentTimeMillis()} [$engineId] $msg\n")
+        } catch (_: Throwable) {}
+    }
 
     init {
+        trace("init start")
         try {
             j3.voicekey.VoiceKeyPrefs.ensureInit(appContext)
+            trace("ensureInit ok, calling Native.start")
             handle = j3.voicekey.Native.start(engineId, VoiceEngine.SAMPLE_RATE) { kind, text ->
+                trace("onEvent kind=$kind text=$text")
                 synchronized(lock) {
                     when (kind) {
                         j3.voicekey.Native.PARTIAL -> {
@@ -625,15 +636,19 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
                     }
                 }
             }
+            trace("Native.start returned handle=$handle")
             if (handle == 0L) {
                 errorText = "引擎启动失败(handle=0): $engineId"
             }
         } catch (t: Throwable) {
+            trace("init exception: ${t.stackTraceToString()}")
             errorText = "JNI异常: ${t.message}"
         }
     }
 
     override fun feed(samples: FloatArray): List<RsVoiceEvent> {
+        pushCount++
+        if (pushCount == 1 || pushCount % 30 == 0) trace("feed #$pushCount len=${samples.size} handle=$handle")
         if (handle != 0L && samples.isNotEmpty()) {
             j3.voicekey.Native.push(handle, samples, samples.size)
         }
@@ -645,6 +660,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
     }
 
     override fun finish(padding: Int): List<RsVoiceEvent> {
+        trace("finish called handle=$handle pushCount=$pushCount isDone=$isDone")
         if (handle != 0L) {
             j3.voicekey.Native.finish(handle)
             synchronized(lock) {
@@ -652,6 +668,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
                     try { lock.wait(5000L) } catch (_: InterruptedException) {}
                 }
             }
+            trace("finish after wait isDone=$isDone latestText=$latestText errorText=$errorText")
             j3.voicekey.Native.free(handle)
             handle = 0L
         }
@@ -665,6 +682,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
             } else {
                 ""
             }
+            trace("finish returning Final($finalStr)")
             val seg = RsSegment(finalStr, null)
             val heard = RsHeard(listOf(finalStr), listOf(0f), finalStr)
             out.add(RsVoiceEvent.Final(seg, heard))
@@ -673,6 +691,7 @@ internal class VoiceKeyDecoding(private val engineId: String = "doubao") : BaseS
     }
 
     override fun release() {
+        trace("release called handle=$handle")
         if (handle != 0L) {
             j3.voicekey.Native.free(handle)
             handle = 0L
