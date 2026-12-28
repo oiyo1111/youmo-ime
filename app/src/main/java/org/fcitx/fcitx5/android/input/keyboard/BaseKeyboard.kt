@@ -315,11 +315,11 @@ abstract class BaseKeyboard(
 
     // a microphone on every space, or no one would know
     private fun updateSpaceBadges(behavior: SpaceLongPressBehavior) {
-        val voice = behavior.talks(PackStore.ready(PackKind.VOICE), inPasswordField)
+        val voice = behavior.talks((PackStore.ready(PackKind.VOICE) || j3.voicekey.VoiceKeyPrefs.isEnabled(org.fcitx.fcitx5.android.utils.appContext)), inPasswordField)
         holdsToTalk = voice
         canvas?.invalidateScene()
         // a long press that does nothing here buzzes for nothing either
-        val takes = spaceLongPressTakesTouch(behavior, PackStore.ready(PackKind.VOICE), inPasswordField)
+        val takes = spaceLongPressTakesTouch(behavior, (PackStore.ready(PackKind.VOICE) || j3.voicekey.VoiceKeyPrefs.isEnabled(org.fcitx.fcitx5.android.utils.appContext)), inPasswordField)
         spaceKeys.forEach { it.keyGesture.longPressFeedbackEnabled = takes }
     }
 
@@ -398,7 +398,7 @@ abstract class BaseKeyboard(
         val g = key.keyGesture
         spaceKeys.add(key)
         // as updateSpaceBadges sets it: a key wired after it ran would buzz for nothing otherwise
-        g.longPressFeedbackEnabled = spaceLongPressTakesTouch(spaceLongPress.getValue(), PackStore.ready(PackKind.VOICE), inPasswordField)
+        g.longPressFeedbackEnabled = spaceLongPressTakesTouch(spaceLongPress.getValue(), (PackStore.ready(PackKind.VOICE) || j3.voicekey.VoiceKeyPrefs.isEnabled(org.fcitx.fcitx5.android.utils.appContext)), inPasswordField)
         g.swipeEnabled = spaceSwipeMoveCursor.getValue()
         g.swipeRepeatEnabled = true
         g.swipeThresholdX = selectionSwipeThreshold
@@ -902,7 +902,7 @@ internal fun spaceLongPressTakesTouch(behavior: SpaceLongPressBehavior, voiceRea
 }
 
 private fun spaceHeld(behavior: SpaceLongPressBehavior, inPasswordField: Boolean) =
-    spaceLongPressTakesTouch(behavior, PackStore.ready(PackKind.VOICE), inPasswordField).also {
+    spaceLongPressTakesTouch(behavior, (PackStore.ready(PackKind.VOICE) || j3.voicekey.VoiceKeyPrefs.isEnabled(org.fcitx.fcitx5.android.utils.appContext)), inPasswordField).also {
         if (!it && behavior == SpaceLongPressBehavior.Voice) VoiceFeature.notHeld(inPasswordField)
     }
 
