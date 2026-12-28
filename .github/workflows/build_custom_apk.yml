@@ -29,6 +29,17 @@ jobs:
           find . -name "rust-toolchain*" -execdir rustup target add aarch64-linux-android \;
           cargo install cargo-ndk
 
+      - name: Patch wtlocal NEON for ARMv8.0 compatibility
+        run: |
+          python3 -c '
+          p = "voicekey-src/crates/wtlocal/src/kernels.rs"
+          s = open(p, encoding="utf-8").read()
+          old = "a[b] = vdotq_s32(a[b], x0, wv);\n                a[4 + b] = vdotq_s32(a[4 + b], x1, wv);"
+          new = "a[b] = vpadalq_s16(a[b], vaddq_s16(vmull_s8(vget_low_s8(x0), vget_low_s8(wv)), vmull_s8(vget_high_s8(x0), vget_high_s8(wv))));\n                a[4 + b] = vpadalq_s16(a[4 + b], vaddq_s16(vmull_s8(vget_low_s8(x1), vget_low_s8(wv)), vmull_s8(vget_high_s8(x1), vget_high_s8(wv))));"
+          assert old in s
+          open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+          '
+
       - name: Build libvoicekey.so
         run: |
           cd voicekey-src/android
